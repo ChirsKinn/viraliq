@@ -32,6 +32,19 @@ const ideas: Record<string, string[]> = {
     "civic debate",
     "community priorities",
   ],
+  "Artificial intelligence": [
+    "AI tools",
+    "machine learning",
+    "model evaluation",
+    "automation",
+  ],
+  Business: [
+    "small businesses",
+    "customer research",
+    "operations",
+    "team planning",
+  ],
+  Fitness: ["strength training", "running", "mobility", "recovery"],
   Other: ["creative habits", "learning", "community projects", "new ideas"],
 };
 export function demoPosts(topic: string, now = Date.now()): Post[] {

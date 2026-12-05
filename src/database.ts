@@ -1,8 +1,8 @@
 import * as SQLite from "expo-sqlite";
 import { AppState } from "react-native";
 import { Dataset, Draft, Post } from "./types";
+import { removeReference, schema } from "./schema";
 let connection: Promise<SQLite.SQLiteDatabase> | undefined;
-import { schema } from "./schema";
 export async function db() {
   if (!connection)
     connection = (async () => {
@@ -74,20 +74,28 @@ export async function getDataset(id: string): Promise<Dataset | undefined> {
 }
 export async function saveDataset(data: Dataset) {
   const d = await db();
-  await d.withTransactionAsync(async () => {
-    await d.runAsync(
+  await d.withExclusiveTransactionAsync(async (tx) => {
+    await tx.runAsync(
       "INSERT INTO datasets(id,payload) VALUES(?,?)",
       data.id,
       JSON.stringify({ ...data, posts: [] }),
     );
-    for (const p of data.posts) {
-      if (data.source === "Live" && !p.expiresAt) continue;
-      await d.runAsync(
-        "INSERT INTO research_posts(id,dataset_id,payload,content_expiry_at) VALUES(?,?,?,?)",
-        p.id,
-        data.id,
-        JSON.stringify(p),
-        p.expiresAt ?? null,
+    const retained = [
+      ...new Map(data.posts.map((p) => [p.id, p])).values(),
+    ].filter(
+      (p) => data.source === "Demo" || (data.source === "Live" && p.expiresAt),
+    );
+    for (let offset = 0; offset < retained.length; offset += 100) {
+      const batch = retained.slice(offset, offset + 100);
+      await tx.runAsync(
+        "INSERT INTO research_posts(id,dataset_id,payload,content_expiry_at) VALUES " +
+          batch.map(() => "(?,?,?,?)").join(","),
+        ...batch.flatMap((p) => [
+          p.id,
+          data.id,
+          JSON.stringify(p),
+          p.expiresAt ?? null,
+        ]),
       );
     }
   });
@@ -95,15 +103,29 @@ export async function saveDataset(data: Dataset) {
 export async function deleteDataset(id: string) {
   await (await db()).runAsync("DELETE FROM datasets WHERE id=?", id);
 }
-export async function deleteExternal(id: string) {
-  await (await db()).runAsync("DELETE FROM research_posts WHERE id=?", id);
+export async function deleteExternal(input: string) {
+  const id = input
+    .trim()
+    .replace(
+      /^https:\/\/bsky\.app\/profile\/(did:[a-z0-9]+:[a-zA-Z0-9._:%-]+)\/post\/([a-zA-Z0-9._~:-]+)$/,
+      "at://$1/app.bsky.feed.post/$2",
+    );
+  const d = await db();
+  await d.withExclusiveTransactionAsync(async (tx) => {
+    await tx.runAsync("DELETE FROM research_posts WHERE id=?", id);
+    await tx.runAsync(removeReference, id, id);
+  });
 }
 export async function clearLiveContent() {
-  await (
-    await db()
-  ).runAsync(
-    "DELETE FROM research_posts WHERE dataset_id IN (SELECT id FROM datasets WHERE json_extract(payload,'$.source')='Live')",
-  );
+  const d = await db();
+  await d.withExclusiveTransactionAsync(async (tx) => {
+    await tx.runAsync(
+      "DELETE FROM research_posts WHERE dataset_id IN (SELECT id FROM datasets WHERE json_extract(payload,'$.source') IN ('Live','Bluesky'))",
+    );
+    await tx.runAsync(
+      "UPDATE datasets SET payload=json_remove(payload,'$.references') WHERE json_extract(payload,'$.source')='Bluesky' AND json_type(payload,'$.references') IS NOT NULL",
+    );
+  });
 }
 export async function listDrafts(): Promise<Draft[]> {
   return (
@@ -133,4 +155,3 @@ export function observeExpiry(onResume: () => void) {
   });
   return () => s.remove();
 }
-

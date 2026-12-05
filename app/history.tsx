@@ -1,3 +1,4 @@
+import { sourceLabel } from "../src/types";
 import React, { useState } from "react";
 import { Alert } from "react-native";
 import { router } from "expo-router";
@@ -71,7 +72,7 @@ export default function History() {
                   {d.active?.id === ds.id ? " · Active" : ""}
                 </Label>
                 <Label muted>
-                  {ds.source} · {ds.analytics.count} posts ·{" "}
+                  {sourceLabel(ds.source)} · {ds.analytics.count} posts ·{" "}
                   {new Date(ds.capturedAt).toLocaleString()}
                 </Label>
                 <Label muted>
@@ -109,7 +110,7 @@ export default function History() {
               Content expiry also runs on startup and when returning to the app.
             </Label>
             <Input
-              label="External post ID for deletion request"
+              label="Source post ID, AT URI or Bluesky link"
               value={external}
               onChangeText={setExternal}
             />

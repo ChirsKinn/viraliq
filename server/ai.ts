@@ -7,7 +7,7 @@ export async function completion(
     base = process.env.AI_BASE_URL;
   if (!key || !model || !base)
     throw Error(
-      "Hosted AI is not configured. Switch to Demo for local templates; your inputs are preserved.",
+      "Hosted AI is not configured. Select Local templates in Generate; your inputs are preserved.",
     );
   const url = new URL(base.replace(/\/$/, "") + "/chat/completions");
   if (
@@ -33,7 +33,7 @@ export async function completion(
   });
   if (!r.ok)
     throw Error(
-      `AI provider returned ${r.status}. Check service access or use Demo templates.`,
+      `AI provider returned ${r.status}. Check service access or use local templates.`,
     );
   const data = (await r.json()) as {
     choices?: { message?: { content?: string } }[];

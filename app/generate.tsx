@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { router } from "expo-router";
-import { useData } from "../src/contexts";
-import { Draft, GenerateOptions } from "../src/types";
+import { Pressable, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { useData, useTheme } from "../src/contexts";
+import { Draft, GenerateOptions, sourceLabel } from "../src/types";
 import { getDataset, uid } from "../src/database";
 import { generate } from "../src/services";
 import { DraftEditor } from "../src/DraftEditor";
@@ -17,24 +18,36 @@ import {
   age,
 } from "../src/components";
 export default function Generate() {
-  const d = useData(),
+  const { datasets, loading } = useData(),
+    { colors } = useTheme(),
+    { datasetId } = useLocalSearchParams<{ datasetId?: string }>(),
+    [expanded, setExpanded] = useState(false),
     [o, set] = useState<GenerateOptions>({
       instructions: "",
       tone: "Casual",
       length: "Medium",
       count: 3,
+      platform: "Bluesky",
     }),
+    [method, setMethod] = useState<"Local templates" | "Hosted AI">(
+      "Local templates",
+    ),
     [items, setItems] = useState<Draft[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const selected =
+    datasets.find((dataset) => dataset.id === datasetId) ?? datasets[0];
   async function run() {
-    if (!d.active) return;
+    if (!selected || busy) return;
     setBusy(true);
     setError("");
     try {
-      const dataset = await getDataset(d.active.id);
-      if (!dataset) throw Error("Select a dataset from History first.");
-      const result = await generate(dataset, o, d.mode);
+      const dataset = await getDataset(selected.id);
+      if (!dataset)
+        throw Error(
+          "This dataset is no longer available. Choose another topic.",
+        );
+      const result = await generate(dataset, o, method);
       setItems(
         result.posts.map((content) => ({
           id: uid(),
@@ -44,6 +57,7 @@ export default function Generate() {
           instructions: o.instructions,
           tone: o.tone,
           origin: result.origin,
+          platform: o.platform,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         })),
@@ -54,13 +68,17 @@ export default function Generate() {
       setBusy(false);
     }
   }
-  if (!d.active)
+  if (!selected)
     return (
       <Screen
         title="Create something original"
         subtitle="Research-informed writing"
       >
-        <EmptyState text="Research required: analyze a topic first, then generate from its insights." />
+        {loading ? (
+          <LoadingState />
+        ) : (
+          <EmptyState text="Research required: analyze a topic first, then generate from its insights." />
+        )}
         <Button
           title="Analyze a topic"
           onPress={() => router.push("/analyze")}
@@ -70,19 +88,106 @@ export default function Generate() {
   return (
     <Screen
       title="Create something original"
-      subtitle={`${d.mode === "Demo" ? "Local template" : "Hosted AI"} generation`}
+      subtitle={
+        method === "Local templates"
+          ? "Local Template Generation"
+          : "Optional AI Generation"
+      }
     >
       <Card>
-        <Label size={20}>{d.active.topic}</Label>
+        <Label muted size={12}>
+          Research topic
+        </Label>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            "Research topic, " +
+            selected.topic +
+            (selected.query ? ": " + selected.query : "")
+          }
+          accessibilityState={{ expanded, disabled: busy }}
+          disabled={busy}
+          onPress={() => setExpanded(!expanded)}
+          style={{
+            minHeight: 48,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: colors.line,
+            backgroundColor: colors.input,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Label size={18}>
+              {selected.topic}
+              {selected.query ? " · " + selected.query : ""}
+            </Label>
+          </View>
+          <Label muted>{expanded ? "▴" : "▾"}</Label>
+        </Pressable>
+        {expanded
+          ? datasets.map((dataset) => (
+              <Pressable
+                key={dataset.id}
+                accessibilityRole="radio"
+                accessibilityState={{
+                  checked: dataset.id === selected.id,
+                  disabled: busy,
+                }}
+                disabled={busy}
+                onPress={() => {
+                  router.setParams({ datasetId: dataset.id });
+                  setExpanded(false);
+                  setError("");
+                }}
+                style={{
+                  minHeight: 48,
+                  padding: 10,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor:
+                    dataset.id === selected.id ? colors.blue : colors.line,
+                }}
+              >
+                <Label>
+                  {dataset.topic}
+                  {dataset.query ? " · " + dataset.query : ""}
+                </Label>
+                <Label muted size={12}>
+                  {new Date(dataset.capturedAt).toLocaleString()} ·{" "}
+                  {sourceLabel(dataset.source)} · {dataset.analytics.count}{" "}
+                  posts
+                </Label>
+              </Pressable>
+            ))
+          : null}
         <Label muted>
-          {d.active.analytics.count} posts · {d.active.source} dataset
+          {selected.analytics.count} posts · {sourceLabel(selected.source)}{" "}
+          dataset
         </Label>
         <Label muted>
-          {new Date(d.active.capturedAt).toLocaleString()} ·{" "}
-          {age(d.active.capturedAt)}
+          {new Date(selected.capturedAt).toLocaleString()} ·{" "}
+          {age(selected.capturedAt)}
         </Label>
       </Card>
       <Card>
+        <Selector
+          label="Generation method"
+          values={["Local templates", "Hosted AI"] as const}
+          value={method}
+          onChange={setMethod}
+        />
+        <Selector
+          label="Target platform"
+          values={["Bluesky", "X/Twitter"] as const}
+          value={o.platform ?? "Bluesky"}
+          onChange={(platform) => set({ ...o, platform })}
+        />
         <Input
           label="Your direction (optional)"
           placeholder="Write a funny post about AI replacing office jobs…"
@@ -121,13 +226,6 @@ export default function Generate() {
       {error ? (
         <Card>
           <Label>{error}</Label>
-          {d.mode === "Live" ? (
-            <Button
-              secondary
-              title="Switch to Demo templates"
-              onPress={() => void d.setMode("Demo")}
-            />
-          ) : null}
         </Card>
       ) : null}
       {busy ? (
@@ -135,7 +233,7 @@ export default function Generate() {
       ) : (
         <Button
           title={
-            d.mode === "Demo"
+            method === "Local templates"
               ? "Generate local templates ✦"
               : "Generate with AI ✦"
           }
@@ -143,9 +241,9 @@ export default function Generate() {
         />
       )}
       <Label muted size={12}>
-        {d.mode === "Demo"
-          ? "Local rules use your direction, tone, length and research keywords. They are not an AI model."
-          : "Only the active dataset’s topic, aggregate insights and your instructions are sent to the backend."}{" "}
+        {method === "Local templates"
+          ? "Local templates use your direction, tone, length and research keywords."
+          : "Only the selected dataset’s topic, aggregate insights and your instructions are sent to the backend."}{" "}
         Edit and check every draft before sharing.
       </Label>
       {items.map((item) => (

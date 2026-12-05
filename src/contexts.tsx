@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { Dataset, Draft, Mode } from "./types";
+import { Dataset, Draft } from "./types";
 import * as store from "./database";
 const dark = {
   bg: "#090f1d",
@@ -29,12 +29,10 @@ type State = {
   datasets: Dataset[];
   drafts: Draft[];
   active?: Dataset;
-  mode: Mode;
   loading: boolean;
   error: string;
   refresh: () => Promise<void>;
   select: (id: string) => Promise<void>;
-  setMode: (m: Mode) => Promise<void>;
 };
 const DatasetContext = createContext<State>(null!);
 export const useData = () => useContext(DatasetContext);
@@ -43,7 +41,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
     [datasets, setDatasets] = useState<Dataset[]>([]),
     [drafts, setDrafts] = useState<Draft[]>([]),
     [active, setActive] = useState<Dataset>(),
-    [mode, setModeState] = useState<Mode>("Demo"),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
   async function refresh() {
@@ -71,17 +68,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     await store.setting("active", id);
     setActive(d);
   }
-  async function setMode(m: Mode) {
-    await store.setting("mode", m);
-    setModeState(m);
-  }
   useEffect(() => {
     void (async () => {
       try {
         setDark((await store.setting("theme")) !== "light");
-        setModeState(
-          (await store.setting("mode")) === "Live" ? "Live" : "Demo",
-        );
         await refresh();
       } catch (e) {
         setError(String(e));
@@ -108,12 +98,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
           datasets,
           drafts,
           active,
-          mode,
           loading,
           error,
           refresh,
           select,
-          setMode,
         }}
       >
         {children}

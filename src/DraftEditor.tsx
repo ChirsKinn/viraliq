@@ -4,7 +4,7 @@ import * as Clipboard from "expo-clipboard";
 import { Draft } from "./types";
 import { saveDraft } from "./database";
 import { useData } from "./contexts";
-import { characterCount } from "./analytics";
+import { draftCount, draftFits, platformLimit } from "./analytics";
 import { Card, Label, Input, Button } from "./components";
 export function DraftEditor({
   draft,
@@ -16,7 +16,9 @@ export function DraftEditor({
   const [content, setContent] = useState(draft.content),
     [busy, setBusy] = useState(false),
     d = useData();
-  const count = characterCount(content);
+  const count = draftCount(content, draft.platform);
+  const limit = platformLimit(draft.platform);
+  const fits = draftFits(content, draft.platform);
   async function action(fn: () => Promise<unknown>) {
     setBusy(true);
     try {
@@ -39,10 +41,15 @@ export function DraftEditor({
         onChangeText={setContent}
         multiline
       />
-      <Label muted>{count} / 280 weighted characters (approx.)</Label>
+      <Label muted>
+        {count} / {limit}{" "}
+        {draft.platform === "Bluesky"
+          ? "Bluesky graphemes"
+          : "X weighted characters (approx.)"}
+      </Label>
       <Button
         title="Save draft"
-        disabled={busy || !content.trim() || count > 280}
+        disabled={busy || !content.trim() || !fits}
         onPress={() =>
           void action(async () => {
             await saveDraft({
@@ -64,17 +71,24 @@ export function DraftEditor({
       <Button
         secondary
         title="Share…"
-        disabled={busy || !content.trim() || count > 280}
+        disabled={busy || !content.trim() || !fits}
         onPress={() => void action(() => Share.share({ message: content }))}
       />
       <Button
         secondary
-        title="Open X compose ↗"
-        disabled={busy || count > 280}
+        title={
+          draft.platform === "Bluesky"
+            ? "Open Bluesky compose ↗"
+            : "Open X compose ↗"
+        }
+        disabled={busy || !fits}
         onPress={() =>
           void action(() =>
             Linking.openURL(
-              `https://twitter.com/intent/tweet?text=${encodeURIComponent(content)}`,
+              (draft.platform === "Bluesky"
+                ? "https://bsky.app/intent/compose?text="
+                : "https://twitter.com/intent/tweet?text=") +
+                encodeURIComponent(content),
             ),
           )
         }

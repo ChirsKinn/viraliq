@@ -1,7 +1,8 @@
+import { sourceLabel } from "../src/types";
 import React, { useState } from "react";
 import { View } from "react-native";
 import { useData } from "../src/contexts";
-import { compare } from "../src/analytics";
+import { compare, samplingMethod } from "../src/analytics";
 import {
   Screen,
   Card,
@@ -38,17 +39,20 @@ export default function Compare() {
               <Label size={20}>{ds.topic}</Label>
               <Label muted>{new Date(ds.capturedAt).toLocaleString()}</Label>
               <Label>
-                {ds.source} · {ds.analytics.count} posts
+                {sourceLabel(ds.source)} · {ds.analytics.count} posts
               </Label>
               <Label muted>
-                {ds.media} · {ds.engagement} · {ds.hours}h
+                {ds.media} · {samplingMethod(ds)} · {ds.engagement} · {ds.hours}
+                h
               </Label>
-              <Label>
-                {ds.analytics.keywords
-                  .map((x) => x[0])
-                  .slice(0, 4)
-                  .join(", ")}
-              </Label>
+              <Label muted>Common words</Label>
+              <Bars items={ds.analytics.keywords.slice(0, 4)} />
+              <Label muted>Hashtags</Label>
+              {ds.analytics.hashtags.length ? (
+                <Bars items={ds.analytics.hashtags.slice(0, 4)} />
+              ) : (
+                <Label muted>None</Label>
+              )}
               {ds.analytics.patterns.map((p) => (
                 <Label muted key={p} size={12}>
                   {p}

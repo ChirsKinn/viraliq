@@ -1,118 +1,91 @@
 # ViralIQ
 
-A React Native / Expo research studio for exploring public-post engagement, comparing saved research, and creating original X post drafts. Demo mode runs entirely on the phone without accounts, paid services, or API keys. Synthetic examples and local templates are explicitly labeled.
+ViralIQ takes data from the top most liked posts of any given timeframe and any given topic, and generates a tweet or post based off that data to try and maximize the ability to go viral. 
 
-## Run
+ViralIQ is a React Native and Expo studio for researching public Bluesky posts, comparing saved samples, and drafting original posts for Bluesky or X. Public research requires internet access and a reachable Bluesky search endpoint. There is no paid API subscription, Bluesky account, API key, or separate backend required.
 
-Requires Node.js 22.13+ (Node 24 recommended), npm, and a compatible Android/iOS Expo client.
+## Wireframe
 
-```sh
-npm ci
-npm start
-```
+![Original ViralIQ wireframe showing the Analyze, Home, and Generate screens](documentation/images/X_wireframe.png)
 
-Scan the QR code with an Expo Go release supporting **SDK 58**, or use a development build. This project was initialized with the installed current Expo template, SDK 58 / React Native 0.88. Expo's SDK transition guidance may recommend SDK 57 for the store version of Expo Go; if your client reports an SDK mismatch, use an SDK 58 development build rather than mixing dependency versions. See [Expo setup](https://docs.expo.dev/get-started/create-a-project/).
-
-```sh
-npm run android
-npm run ios
-# Native development builds if needed (Android SDK / Xcode required)
-npx expo run:android
-npx expo run:ios
-```
-
-iOS builds require macOS. The supported assignment target is native Android/iOS. Browser/SQLite WASM hosting is not configured.
-
-## Demonstrate the complete workflow
-
-1. Launch in the default dark theme and **Demo** mode. With an empty library, Home's Generate button explains that research is required.
-2. Open Analyze. Select Technology, last 24 hours, 50 posts, Highest engagement, Any media. Leave the keyword empty, or try `AI tools`. Start Analysis.
-3. Results shows real calculations over synthetic samples. Inspect averages, medians, word/hashtag frequencies, opening phrases, length distribution and top examples. A smaller-than-requested sample is explicitly disclosed.
-4. Generate from this dataset. Enter a direction, select tone/length/variation count, and generate **local templates (not AI)**. Edit, save, copy, or open the native Share Sheet. Your phone keyboard can dictate the direction. No microphone recording or camera permission is needed.
-5. Save a second dataset with another timeframe/topic/media filter. In History, open Compare. Select A and B, examine absolute/percentage changes and confounder warnings. A zero baseline displays an undefined percentage rather than Infinity.
-6. Set a historical dataset active. Home, Results and Generate share that selection. Restart the app to demonstrate persistence. Open Saved Drafts to edit and save an existing draft. Delete a dataset to demonstrate that associated drafts survive.
-7. Switch to light mode from Home. Switch to Live to demonstrate a friendly configuration error; failed live requests never silently become demo data.
-
-## Features and architecture
-
-The application uses TypeScript, Expo Router bottom tabs, Expo SQLite, React Context, Expo Clipboard, React Native Share, and safe-area/keyboard handling. No automatic publishing or X login is implemented. Opening Share or X compose does not mean a post was published. Available share targets depend on installed applications and the OS.
-
-```text
-app/                     Home, Analyze, Results, Generate, History, Compare
-src/types.ts             Shared models and filter types
-src/analytics.ts         Pure statistics, filters, comparison and weighted counts
-src/demo.ts              720 deterministic synthetic samples per topic
-src/database.ts          Versioned schema, transactions, CRUD and retention
-src/contexts.tsx         ThemeContext and DatasetContext
-src/components.tsx       Shared cards, stats, selectors, inputs, bars and states
-src/DraftEditor.tsx      Editing, persistence, clipboard and sharing
-src/services.ts          Mobile research and generation adapters
-server/                  Minimal secure-credential X / AI proxy
-tests/                   Analytics and real SQLite schema regression tests
-documentation/images/    Five generated wireframe PNGs
-```
-
-SQLite is the persistent source of truth. Schema version 1 is created transactionally using `PRAGMA user_version`; newer unsupported schemas are rejected. The four tables are `datasets`, `research_posts`, `drafts`, and `settings`. Typed domain objects are serialized into JSON payload columns, while relational IDs, foreign keys and content expiry are separate indexed columns. Queries bind parameters. Dataset deletion cascades source rows and sets draft references to NULL. Draft topic labels remain available after the dataset is deleted.
-
-ThemeContext shares persistent theme colors. DatasetContext shares the active ID, its loaded dataset, the library and refresh/selection actions. Settings also persist the explicit Demo/Live choice. Database initialization failures show a retry action. Analytics are saved independently from third-party source text so draft generation uses stored summaries rather than sending the database to an AI model.
-
-Demo samples span a rolling seven-day window, with denser samples in the last hour. Time, media, keyword and engagement filters actually execute; IDs are deduplicated before ranking. Repeated sample styles are intentional and may exaggerate recurring keywords. These samples are not real people or X posts. The rule-based generator inserts instructions as a brief, varies its opening and ending by tone, and uses research keywords in longer drafts; it does not semantically follow complex directions like an AI model.
-
-## Optional live services
-
-Copy the two examples separately:
-
-```sh
-cp .env.example .env
-cp server/.env.example server/.env
-npm run server
-```
-
-PowerShell equivalent: `Copy-Item .env.example .env` and `Copy-Item server/.env.example server/.env`.
-
-Set the mobile `EXPO_PUBLIC_API_URL` to the backend URL, then restart Expo. For a physical device, use your computer's LAN address and set server `HOST=0.0.0.0` on a trusted network. Android emulator can use `http://10.0.2.2:3001`. The server defaults to loopback. HTTPS is required for remote deployment; put user authentication, appropriate network controls and production rate limiting in front of this minimal development proxy before exposing it publicly. It has bounded body size, per-IP throttling, request timeouts, and no persistent request logging or server content cache. It is not a production authentication system.
-
-Keep `X_BEARER_TOKEN`, `AI_API_KEY`, `AI_MODEL`, and `AI_BASE_URL` **only in server/.env**. Never prefix secret values with `EXPO_PUBLIC_`. Secret env files are ignored by Git. Without credentials, Live displays an error and leaves user inputs/drafts intact. Optional AI-summary failure leaves statistics-based results usable.
-
-The X adapter uses the [official recent-search endpoint](https://docs.x.com/x-api/posts/search-recent-posts), requests author/media expansions and supported public metrics, paginates a bounded candidate pool (default 500, maximum 2,000), then ranks locally. It searches a quoted topic/keyword phrase with supported media operators; it does not scrape or claim to retrieve the universally most viral posts. Recent search is limited to the rolling seven-day window and your actual access tier/quota. Missing metrics remain unavailable rather than being fabricated as zero for averages. Summed engagement includes only returned metrics. Rate-limit errors report retry information when available.
-
-Hosted AI uses an OpenAI-compatible `/chat/completions` interface, with a provider base URL and model chosen by the operator. Only the selected dataset's topic, date, aggregate statistics, frequencies and the user's options are sent; source post text is not sent. JSON variation counts and practical weighted lengths are checked. No fine-tuning is performed. Local templates are available by explicitly selecting Demo. Both paths require human review and make no promises of virality.
-
-## External content and privacy
-
-Live source content is transient during analysis and is **not persisted by default** (`X_CONTENT_RETENTION_HOURS=0`). Aggregate analytical summaries remain. If the operator has the necessary permissions, a positive configured TTL retains source rows for at most 24 hours. Expired rows are purged on reads, app startup, and foreground resume; the app does not run deletion while closed. History supports removing a post ID across saved datasets, clearing all retained live content, and deleting datasets. Live Results displays source reference links rather than reproducing third-party text or approximating an official embedded-post display.
-
-Retention limits alone are not a guarantee of compliance. Before any live deployment, review the current [X Developer Policy](https://docs.x.com/developer-terms/policy), approved use case, storage/display terms and deletion obligations. This assignment does not implement an automatic compliance-event ingestion service or synchronization of author deletions while offline. Keep content persistence disabled unless you implement the required operational deletion process. Analytical summaries are historical; removing a source row does not recalculate an old aggregate dataset.
-
-## Wireframes
-
-These are generated documentation wireframes with illustrative values, not screenshots of an emulator. Regenerate with `python documentation/generate_wireframes.py` (Pillow required).
-
-| Home | Analyze | Results |
-|---|---|---|
-| ![Home](documentation/images/home.png) | ![Analyze](documentation/images/analyze.png) | ![Results](documentation/images/results.png) |
-
-| Generate | History |
-|---|---|
-| ![Generate](documentation/images/generate.png) | ![History](documentation/images/history.png) |
+## HUMAN WRITTEN
 
 ## Design principles
 
-The interface applies Material Design's clear hierarchy through a quiet navy canvas, elevated cards, restrained blue actions, and consistent spacing. Large screen titles communicate location while compact metadata distinguishes capture dates, source and sample sizes. Bar charts use accompanying text labels so values remain understandable without relying on color alone. A light palette preserves the same semantic roles.
+The first design principle is in using typography to assignm importance to certain titles and roles, and brining the focus of the user to more important features and crucial functions of the app. For example, large screen titles helps the user identify what page they are on, and understanding what step they are affecting. Smaller and uniform words are for the smaller labels, the optional buttons, and other keys. The smallest text is reserved for the sample tweets and descriptions. This is all refernced in the M3 Typography section, especially in the Roles section. 
 
-Following Human Interface Guidelines, the primary destinations stay in a persistent bottom tab bar. Research flows into results and then generation without hiding the current dataset's identity. Touch controls have a minimum height of 44–48 points, text inputs have accessibility labels, selections expose their state, safe areas protect content around device cutouts, and scrollable keyboard-aware forms keep editing practical on smaller phones.
+The app clearly has consistent color roles. It's supposed to be minimul and helpful for the user to navigate, and choose the proper buttons that they want as they are interacting with the app as the chosen buttons ar eclearly highlighted in a different color. The app has a uniform background throughout to give the app a cleaner look and helps it's readability. Both dark and light themes are consistent in the button color difference and otherwise. This is all mentions in the color roles section in M3. Since buttons were so important on this app it was crucial to find a good distinction between button colors and the rest of the app. 
 
-Feedback is part of the workflow: busy states explain the current operation, empty screens show an actionable next step, explicit source labels distinguish demo data from live data, and destructive actions require confirmation. Sharing uses the native system sheet so users control the destination. The UI never equates opening that sheet with successful publication, and descriptive insights avoid suggesting guaranteed outcomes.
+To help navigation through the app given that it has quite a bit of info, there is a navigation bar at the bottom. As a user goes through the motions and steps of the app, the navigation bar also indicates where the user is giving a clear map of where they are at any time. This helps the app not be claustrophobic, and help the flow as well. This is all found in the navigation bar section in M3. Each section also has a small image emoji to help ease of use. 
 
-## Verification and limitations
+End of human writing.
 
-```sh
+## Run on a phone
+
+Use Node.js 22.13+ and npm.
+
+~~~powershell
+npm ci
+npx expo start
+~~~
+
+Scan the QR code using a client compatible with this project's **Expo SDK 58**. If the installed Expo Go release reports an SDK mismatch, use an SDK 58 development build. See [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/) and [Expo development builds](https://docs.expo.dev/develop/development-builds/introduction/). Native Android and iOS are the supported targets. If your device cannot reach Metro over the local network, use:
+
+~~~powershell
+npx expo start --tunnel
+~~~
+
+The tunnel connects your phone to Metro. The phone still reaches Bluesky directly.
+
+## Collect and compare research
+
+1. Select **Live Research · Bluesky** on Home, then open Analyze.
+2. Pick a category or enter a keyword. An entered keyword becomes the Bluesky query. Choose a timeframe from one hour to 30 days, a requested size of 25, 50, 100, 250, 500 or 1,000, and a sampling method. Media choices include text only, images, video and external links.
+3. **Top-performing** collects Bluesky’s top search results. **Recent** collects the latest results. **Mixed engagement** collects from both and samples across three equally sized groups of measured engagement where possible. The sort control orders the resulting candidates or mixed sample. Low engagement can be explored explicitly through the lowest engagement sort or the mixed sample.
+4. Results shows the requested and actual counts, engagement statistics, text patterns, media comparisons and source links. Research saves automatically to SQLite.
+5. Collect another sample and open **History → Compare**. Compare coverage, sample characteristics and within-source engagement. History also lets you reactivate or delete datasets.
+
+The [search lexicon](https://raw.githubusercontent.com/bluesky-social/atproto/main/packages/api/lexicons/app/bsky/feed/searchPosts.json) defines top/latest ordering, date bounds and optional cursors. ViralIQ requests up to 100 rows per page sequentially, with a default candidate budget of 500 that expands to fit a larger request and has a hard limit of 2,000. It deduplicates AT URIs and verifies post creation time locally because the indexed search time may differ. Media filters are local. Missing or rejected cursors can reduce coverage, and later request failures are shown on partial live results. When the public hostname denies access at the start of a search, the app tries the same anonymous search on Bluesky’s official AppView. Failed live searches surface an error.
+
+Search results depend on keyword matching, index coverage, provider limits and ranking. The 30-day option requests that date window. These are search-derived samples with no guarantee of complete, random or representative coverage. Sample counts can fall below targets. Request timeouts and bounded retries handle temporary failures. For long rate-limit waits, the app stops and asks you to try again later.
+
+Engagement totals sum available likes, reposts, replies and quotes. Missing counts are distinct from observed zeroes and are excluded from their respective averages. Bluesky impressions and views are unavailable. Results reports engagement per hour separately, using a one-hour minimum post age. The optional profile lookup makes at most two requests of up to 25 distinct authors each. It reports engagement per follower separately for posts with a positive known follower count. These measures describe observations and do not establish causation. Compare suppresses engagement changes across platforms.
+
+## Generate drafts
+
+Open Generate from any saved dataset and choose **Local templates** or **Hosted AI**. Local templates use the saved aggregate, direction, tone, length and variation count. They run offline and are labeled as templates. Select Bluesky or X/Twitter, then edit, save, copy or share using the phone’s Share Sheet. Review drafts before sharing.
+
+Bluesky targets 300 graphemes and the lexicon’s UTF-8 byte cap. The counter uses Unicode grapheme segmentation where supported and a conservative code point count otherwise. X targets 280 weighted characters with approximate URL recognition. [Bluesky post lexicon](https://raw.githubusercontent.com/bluesky-social/atproto/main/packages/api/lexicons/app/bsky/feed/post.json) · [X counting rules](https://docs.x.com/fundamentals/counting-characters)
+
+### Optional hosted AI
+
+Only Hosted AI needs the existing server. Copy the sample environment files and set the server-side AI settings:
+
+~~~powershell
+Copy-Item .env.example .env
+Copy-Item server/.env.example server/.env
+npm run server
+~~~
+
+Set the mobile app’s public **URL** in EXPO_PUBLIC_API_URL and restart Expo. For a phone on a trusted LAN, use the computer’s LAN address and set server HOST=0.0.0.0. For the Android emulator, try http://10.0.2.2:3001. Keep AI_BASE_URL, AI_MODEL and AI_API_KEY in server/.env. The provider must support the OpenAI-compatible chat completions interface. For a publicly reachable deployment, use HTTPS and an authenticated gateway. The local server defaults to loopback.
+
+Hosted generation receives summary statistics and user instructions. It excludes source records, verbatim opening fragments and phrase samples. Hosted AI output still requires review. The legacy X server adapter remains available for existing callers. The mobile research workflow uses Bluesky.
+
+## Storage and source content
+
+Expo SQLite persists research metadata, aggregate analytics, drafts, theme and the active dataset. Existing schema v1 accepts the additional JSON fields without a migration. Historical Live payloads display as **Legacy X Live**. Dataset deletion clears related source rows and preserves associated drafts.
+
+Bluesky post text and media metadata are used in memory during analysis. Saved research contains aggregate results and up to five source links with AT URIs and engagement totals. The app does not download media files. History can remove a source reference by ID or clear all saved live references and previously retained live content. These actions preserve aggregate results. Legacy X expiry continues to apply. ViralIQ does not synchronize local records with author deletions.
+
+The Expo Router screens live in app/. Networking and normalization are in src/bluesky.ts, pure analytics in src/analytics.ts, workflow adapters in src/services.ts and persistence in src/database.ts.
+
+## Verification
+
+~~~powershell
 npm run typecheck
 npm test
 npx expo install --check
 npx expo export --platform android
-```
+~~~
 
-Tests cover missing metrics, empty samples, median calculations, filters/deduplication, varying timeframes, zero denominators, comparison confounders, practical character weighting, and an actual file-backed SQLite database reopened across connections. Storage tests execute the same schema using Node SQLite, including content expiry, persisted settings and orphan-draft foreign-key behavior. Native Expo SQLite, screen interaction, process restarts and Share Sheet targets still need the device acceptance checklist in `documentation/ACCEPTANCE.md`.
-
-The character counter weights links as 23 and approximates CJK/emoji weighting; it is not the complete X text parser. No separate audio transcription, photo attachments, direct posting, X OAuth, cloud sync or automatic compliance feed is implemented. No lint configuration is included; strict TypeScript and targeted tests are the configured checks. See `documentation/VERIFICATION.md` for results from the build environment.
+See [build verification](documentation/VERIFICATION.md) and the [Android and iOS device checklist](documentation/ACCEPTANCE.md).

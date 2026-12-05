@@ -1,12 +1,25 @@
-import { analyze, characterCount, filterPosts } from "./analytics";
+import {
+  analyze,
+  draftFits,
+  draftLimit,
+  engagement,
+  filterPosts,
+  samplingMethod,
+} from "./analytics";
 import { demoPosts } from "./demo";
-import { Dataset, GenerateOptions, Mode, Post, ResearchConfig } from "./types";
+import { Dataset, GenerateOptions, Mode, ResearchConfig, hours } from "./types";
 import { uid } from "./id";
+import {
+  addFollowerCounts,
+  checkCancelled,
+  collectBluesky,
+  CollectionOptions,
+} from "./bluesky";
 const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
 async function request<T>(path: string, body: unknown): Promise<T> {
   if (!base)
     throw Error(
-      "Live backend is not configured. Set EXPO_PUBLIC_API_URL or switch to Demo mode.",
+      "Optional hosted AI is unavailable. Configure EXPO_PUBLIC_API_URL or select Local templates.",
     );
   const controller = new AbortController(),
     timer = setTimeout(() => controller.abort(), 60000);
@@ -33,44 +46,68 @@ async function request<T>(path: string, body: unknown): Promise<T> {
 export async function research(
   config: ResearchConfig,
   mode: Mode,
+  options: CollectionOptions & {
+    analyzing?: () => void;
+    enriching?: () => void;
+  } = {},
 ): Promise<Dataset> {
   if (
     !config.topic.trim() ||
-    (config.topic === "Other" && !config.query.trim())
+    (["Other", "Custom keyword"].includes(config.topic) && !config.query.trim())
   )
-    throw Error("Enter a keyword for Other.");
+    throw Error("Enter a keyword for custom research.");
   if (config.query.length > 120)
     throw Error("Keep keywords under 120 characters.");
+  if (
+    !hours.includes(config.hours) ||
+    !Number.isInteger(config.count) ||
+    config.count < 1 ||
+    config.count > 1000
+  )
+    throw Error("Choose a supported timeframe and sample size.");
+  checkCancelled(options.signal);
   const now = Date.now();
+  const collectionWarnings: string[] = [];
   const candidates =
     mode === "Demo"
       ? demoPosts(config.topic, now)
-      : (await request<{ posts: Post[] }>("/research", config)).posts;
-  const posts = filterPosts(candidates, config, now);
+      : await collectBluesky(config, now, {
+          ...options,
+          onWarning: (message) => collectionWarnings.push(message),
+        });
+  checkCancelled(options.signal);
+  let posts = filterPosts(candidates, config, now, mode === "Demo");
   if (!posts.length)
     throw Error(
-      "No matching posts. Try a longer timeframe, fewer keywords, or a broader media filter.",
+      collectionWarnings[0] ??
+        "No matching posts. Try a longer timeframe, fewer keywords, or a broader media filter.",
     );
+  if (mode === "Live" && config.includeFollowers) {
+    options.enriching?.();
+    posts = await addFollowerCounts(posts, options);
+  }
+  options.analyzing?.();
   const dataset: Dataset = {
     ...config,
     id: uid(),
-    source: mode,
-    capturedAt: new Date(now).toISOString(),
+    source: mode === "Live" ? "Bluesky" : "Demo",
+    sampling: samplingMethod(config),
+    candidateCount: candidates.length,
+    collectionWarnings: collectionWarnings.length
+      ? collectionWarnings
+      : undefined,
+    capturedAt: new Date().toISOString(),
     posts,
-    analytics: analyze(posts),
+    analytics: analyze(posts, now, mode === "Live"),
+    references:
+      mode === "Live"
+        ? posts
+            .filter((p) => p.url && Object.keys(p.metrics).length)
+            .sort((a, b) => engagement(b) - engagement(a))
+            .slice(0, 5)
+            .map((p) => ({ id: p.id, url: p.url!, engagement: engagement(p) }))
+        : undefined,
   };
-  if (mode === "Live") {
-    try {
-      dataset.summary = (
-        await request<{ summary: string }>("/summary", {
-          topic: dataset.topic,
-          analytics: dataset.analytics,
-        })
-      ).summary;
-    } catch {
-      /* Statistics remain usable when optional AI is unavailable. */
-    }
-  }
   return dataset;
 }
 export const promptContext = (d: Dataset) => ({
@@ -78,7 +115,7 @@ export const promptContext = (d: Dataset) => ({
   query: d.query,
   source: d.source,
   capturedAt: d.capturedAt,
-  analytics: d.analytics,
+  analytics: { ...d.analytics, hooks: undefined, phrases: undefined },
 });
 export function templates(d: Dataset, o: GenerateOptions): string[] {
   const subject =
@@ -137,15 +174,17 @@ export function templates(d: Dataset, o: GenerateOptions): string[] {
     let text = `${(starts[o.tone] ?? starts.Professional)[i]} ${subject}. ${endings[i]}`;
     if (o.length === "Long")
       text += ` The conversation around ${key} is a reminder to stay curious and learn in public.`;
-    const limit =
-      o.length === "Short" ? 120 : o.length === "Medium" ? 210 : 280;
-    while (characterCount(text) > limit)
+    while (!draftFits(text, o.platform, draftLimit(o)))
       text = Array.from(text).slice(0, -1).join("");
     return text;
   });
 }
-export async function generate(d: Dataset, o: GenerateOptions, mode: Mode) {
-  if (mode === "Demo")
+export async function generate(
+  d: Dataset,
+  o: GenerateOptions,
+  method: "Local templates" | "Hosted AI" | Mode = "Local templates",
+) {
+  if (method !== "Hosted AI")
     return { posts: templates(d, o), origin: "Local templates · not AI" };
   const response = await request<{ posts: string[] }>("/generate", {
     dataset: promptContext(d),
@@ -155,11 +194,12 @@ export async function generate(d: Dataset, o: GenerateOptions, mode: Mode) {
     !Array.isArray(response.posts) ||
     response.posts.length !== o.count ||
     response.posts.some(
-      (p) => typeof p !== "string" || !p.trim() || characterCount(p) > 280,
+      (p) =>
+        typeof p !== "string" ||
+        !p.trim() ||
+        !draftFits(p, o.platform, draftLimit(o)),
     )
   )
-    throw Error(
-      "AI returned invalid drafts. Retry or switch to Demo for local templates.",
-    );
+    throw Error("AI returned invalid drafts. Retry or select Local templates.");
   return { ...response, origin: "Hosted AI" };
 }

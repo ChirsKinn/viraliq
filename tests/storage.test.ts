@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { schema } from "../src/schema";
+import { removeReference, schema } from "../src/schema";
 test("real SQLite schema persists, expires content, preserves orphan drafts and settings", () => {
   const dir = mkdtempSync(join(tmpdir(), "viraliq-")),
     file = join(dir, "test.db");
@@ -60,3 +60,56 @@ test("real SQLite schema persists, expires content, preserves orphan drafts and 
   }
 });
 
+test("existing schema stores new source metadata alongside unchanged legacy data", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("PRAGMA foreign_keys=ON;");
+    db.exec(schema);
+    const insert = db.prepare("INSERT INTO datasets VALUES(?,?)");
+    const legacy = JSON.stringify({ source: "Live", analytics: { count: 5 } });
+    insert.run("legacy", legacy);
+    insert.run("demo", JSON.stringify({ source: "Demo" }));
+    const postId = "at://did:plc:author/app.bsky.feed.post/key";
+    const analytics = { count: 1, averages: { likes: 0 } };
+    for (const id of ["bluesky-a", "bluesky-b"]) {
+      insert.run(
+        id,
+        JSON.stringify({
+          source: "Bluesky",
+          count: 25,
+          candidateCount: 4,
+          analytics,
+          references: [
+            {
+              id: postId,
+              url: "https://bsky.app/profile/did:plc:author/post/key",
+              engagement: 0,
+            },
+          ],
+        }),
+      );
+    }
+    db.prepare("INSERT INTO settings VALUES(?,?)").run("mode", "Demo");
+    db.prepare(removeReference).run(postId, postId);
+    const payload = db.prepare("SELECT payload FROM datasets WHERE id=?");
+    assert.equal(payload.get("legacy")?.payload, legacy);
+    const sources = ["legacy", "demo", "bluesky-a", "bluesky-b"].map((id) =>
+      JSON.parse(String(payload.get(id)?.payload)),
+    );
+    assert.deepEqual(
+      sources.map((d) => d.source),
+      ["Live", "Demo", "Bluesky", "Bluesky"],
+    );
+    for (const dataset of sources.slice(2)) {
+      assert.deepEqual(dataset.references, []);
+      assert.deepEqual(dataset.analytics, analytics);
+    }
+    assert.equal(
+      db.prepare("SELECT value FROM settings WHERE key='mode'").get()?.value,
+      "Demo",
+    );
+    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 1);
+  } finally {
+    db.close();
+  }
+});

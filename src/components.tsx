@@ -5,7 +5,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -15,14 +14,17 @@ export function Label({
   children,
   muted = false,
   size = 15,
+  accessibilityLiveRegion,
 }: {
   children: React.ReactNode;
   muted?: boolean;
   size?: number;
+  accessibilityLiveRegion?: "none" | "polite" | "assertive";
 }) {
   const { colors } = useTheme();
   return (
     <Text
+      accessibilityLiveRegion={accessibilityLiveRegion}
       style={{
         color: muted ? colors.muted : colors.text,
         fontSize: size,
@@ -36,10 +38,12 @@ export function Label({
 export function Screen({
   title,
   subtitle,
+  headerAction,
   children,
 }: {
   title: string;
   subtitle: string;
+  headerAction?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const { colors } = useTheme();
@@ -60,22 +64,27 @@ export function Screen({
           alignSelf: "center",
         }}
       >
-        <View>
-          <Label muted size={11}>
-            VIRALIQ / RESEARCH STUDIO
-          </Label>
-          <Text
-            accessibilityRole="header"
-            style={{
-              fontSize: 32,
-              fontWeight: "800",
-              color: colors.text,
-              marginTop: 8,
-            }}
-          >
-            {title}
-          </Text>
-          <Label muted>{subtitle}</Label>
+        <View
+          style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
+        >
+          <View style={{ flex: 1 }}>
+            <Label muted size={11}>
+              VIRALIQ / RESEARCH STUDIO
+            </Label>
+            <Text
+              accessibilityRole="header"
+              style={{
+                fontSize: 32,
+                fontWeight: "800",
+                color: colors.text,
+                marginTop: 8,
+              }}
+            >
+              {title}
+            </Text>
+            <Label muted>{subtitle}</Label>
+          </View>
+          {headerAction}
         </View>
         {children}
       </ScrollView>
@@ -104,11 +113,13 @@ export function Button({
   onPress,
   secondary = false,
   disabled = false,
+  large = false,
 }: {
   title: string;
   onPress: () => void;
   secondary?: boolean;
   disabled?: boolean;
+  large?: boolean;
 }) {
   const { colors } = useTheme();
   return (
@@ -118,7 +129,7 @@ export function Button({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        minHeight: 48,
+        minHeight: large ? 56 : 48,
         paddingHorizontal: 16,
         paddingVertical: 12,
         justifyContent: "center",
@@ -134,7 +145,7 @@ export function Button({
         style={{
           color: secondary ? colors.text : "#fff",
           fontWeight: "700",
-          fontSize: 14,
+          fontSize: large ? 16 : 14,
         }}
       >
         {title}

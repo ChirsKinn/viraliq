@@ -1,5 +1,7 @@
+import { sourceLabel } from "../src/types";
 import React from "react";
-import { Alert, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useData, useTheme } from "../src/contexts";
 import {
@@ -10,7 +12,6 @@ import {
   StatCard,
   EmptyState,
   LoadingState,
-  Selector,
   row,
   age,
 } from "../src/components";
@@ -18,22 +19,49 @@ export default function Home() {
   const d = useData(),
     t = useTheme();
   return (
-    <Screen title="ViralIQ" subtitle="Find the signal. Create with intention.">
-      <View style={row}>
-        <Selector
-          label="Research source"
-          values={["Demo", "Live"] as const}
-          value={d.mode}
-          onChange={(m) => {
-            void d.setMode(m).catch((e) => Alert.alert("Settings", String(e)));
-          }}
-        />
-        <Button
-          title={t.isDark ? "Light mode" : "Dark mode"}
-          secondary
+    <Screen
+      title="ViralIQ"
+      subtitle="Live research on Bluesky"
+      headerAction={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            t.isDark ? "Switch to light mode" : "Switch to dark mode"
+          }
           onPress={t.toggle}
-        />
-      </View>
+          style={({ pressed }) => ({
+            width: 44,
+            height: 44,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: t.colors.line,
+            backgroundColor: t.colors.input,
+            opacity: pressed ? 0.7 : 1,
+            alignItems: "center",
+            justifyContent: "center",
+          })}
+        >
+          <Ionicons
+            name={t.isDark ? "sunny-outline" : "moon-outline"}
+            size={20}
+            color={t.colors.text}
+          />
+        </Pressable>
+      }
+    >
+      <Button
+        large
+        title="Analyze a topic →"
+        onPress={() => router.push("/analyze")}
+      />
+      <Button
+        large
+        secondary
+        title="Generate original posts ✦"
+        onPress={() =>
+          router.push({ pathname: "/generate", params: { datasetId: "" } })
+        }
+      />
       {d.error ? (
         <Card>
           <Label>{d.error}</Label>
@@ -45,7 +73,7 @@ export default function Home() {
       ) : d.active ? (
         <Card>
           <Label muted size={11}>
-            ACTIVE RESEARCH · {d.active.source.toUpperCase()}
+            ACTIVE RESEARCH · {sourceLabel(d.active.source).toUpperCase()}
           </Label>
           <Label size={26}>
             {d.active.topic}
@@ -63,40 +91,12 @@ export default function Home() {
           />
         </Card>
       ) : (
-        <EmptyState text="Welcome to your research studio. Analyze a topic to unlock insights and create your first drafts. Demo mode needs no accounts or API keys." />
+        <EmptyState text="Analyze a topic on Bluesky to collect your first dataset." />
       )}
       <View style={row}>
         <StatCard label="Saved datasets" value={d.datasets.length} />
         <StatCard label="Saved drafts" value={d.drafts.length} />
       </View>
-      <Button
-        title="Analyze a topic →"
-        onPress={() => router.push("/analyze")}
-      />
-      <Button
-        title="Generate original posts ✦"
-        secondary
-        onPress={() =>
-          d.active
-            ? router.push("/generate")
-            : Alert.alert(
-                "Research required",
-                "Analyze a topic first, then generate posts using your saved research.",
-              )
-        }
-      />
-      <Card>
-        <Label size={18}>Research, with perspective.</Label>
-        <Label muted>
-          Explore patterns across a sample. Use them to guide your creativity,
-          without a promise of future performance.
-        </Label>
-        <Label muted>
-          {d.mode === "Demo"
-            ? "DEMO · Synthetic sample posts and local draft templates."
-            : "LIVE · Requires a configured backend and API access."}
-        </Label>
-      </Card>
     </Screen>
   );
 }
